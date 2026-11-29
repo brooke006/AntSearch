@@ -50,4 +50,7 @@ run_each() {
 		make --no-print-directory metrics RUN="$log"
 		echo
 	done
+	# Charts comparing the schedulers in the runs just made; each condition keeps its own folder.
+	echo "=== $condition: charts"
+	"$PYTHON" -m antsearch.charts --out "docs/figures/$condition" "$(IFS=,; echo "${logs[*]}")"
 }
