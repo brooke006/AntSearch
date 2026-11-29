@@ -251,7 +251,7 @@ Workers and tasks are stored in Redis under `antsearch:` keys (the layout is des
 |---|---|---|
 | `POST /workers/register` | `{"worker_id": "w1"}`, optionally with `"machine": {...}`, flat key/value pairs describing the machine | `{"worker_id", "registered": true, "heartbeat_timeout"}` |
 | `POST /workers/{id}/heartbeat` | none | `{"worker_id", "status": "online"}`; 404 if not registered |
-| `GET /workers` | none | Every worker with its status, last heartbeat, assigned tasks, how many of its results were outvoted (`disputed`) whether it's `flagged`, and its `machine` |
+| `GET /workers` | none | Every worker with its status, last heartbeat, assigned tasks, how many of its results were outvoted (`disputed`), whether it's `flagged`, and its `machine` |
 | `POST /tasks` | `{"star_ids": ["WASP-18", ...]}`, optionally with `"num_sectors": [2, ...]`, one per star, to set each task's type | 201, `{"task_ids": ["t1", ...]}`; 422 if `num_sectors` doesn't match `star_ids` |
 | `POST /tasks/request` | `{"worker_id": "w1"}` | `{"task_id", "star_id"}`; 204 if no task is available for this worker; 404 if not registered; 409 if offline |
 | `POST /tasks/{id}/result` | `{"worker_id": "w1", "result": {...}}` | `{"task_id", "status"}`: `done` once enough results match, `assigned` or `pending` while it waits for more; 409 if the task isn't assigned to that worker |
@@ -264,7 +264,7 @@ The coordinator started with `python -m antsearch.coordinator` uses round robin 
 
 ### Replication
 
-Each star runs on `REPLICAS` different workers (default 2) and is accepted once that many results match ([validation.py](src/antsearch/validation.py)). Two results match if they have the same keys and values. Timings (keys ending in `_seconds`) are ignored, and numbers may differ by 1%, since two machines can round the same calculation differently.Failed runs match if they failed with the same error type, so a star MAST has no data for is accepted as failed.
+Each star runs on `REPLICAS` different workers (default 2) and is accepted once that many results match ([validation.py](src/antsearch/validation.py)). Two results match if they have the same keys and values. Timings (keys ending in `_seconds`) are ignored, and numbers may differ by 1%, since two machines can round the same calculation differently. Failed runs match if they failed with the same error type, so a star MAST has no data for is accepted as failed.
 
 When the results disagree, another worker that hasn't run the star gets a further run, up to `2 * REPLICAS - 1` runs (3 by default), so the majority wins. If still no two agree, the task is done with outcome `unresolved` and an `Unresolved` error as its result.
 
@@ -317,7 +317,7 @@ Levels stay between 0.2 and 1, as in MAX-MIN Ant System (Stützle and Hoos, 2000
 What to expect, with tasks handed out one at a time so both workers are free at every choice:
 
 - A worker that slows down five-fold drops below a quarter of the choices within about 1 round, and within 4 in all 30 seeds tried.
-- Two equal workers still drift apart for stretches: over 50 tasks, one's share ranged from 10% to 76% across the same seeds, against 32% to 64% with evaporation off. A lower evaporation rate is fairer to equal workers but punishes slower. The [parameter sweep](docs/parameter-sweep.md) found the rate makes almost no difference to turnaround, so it stays at 0.2.
+- Two equal workers still drift apart for stretches: over 50 tasks, one's share ranged from 10% to 76% across the same seeds, against 32% to 64% with evaporation off. A lower evaporation rate is fairer to equal workers but punishes slower ones. The [parameter sweep](docs/parameter-sweep.md) found the rate makes almost no difference to turnaround, so it stays at 0.2.
 - Simulated workers all report the same time, so between them only luck separates the levels.
 
 #### Joining and leaving
