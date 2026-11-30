@@ -11,8 +11,9 @@ PREFETCH_COUNTS ?= 0 15 30 50 100
 WORKERS ?=
 SLOW    ?= 0
 SLOW_FACTOR ?= 8
-# make bad-machines BAD=N starts N fake workers that answer wrongly
+# make bad-machines BAD=N starts N fake workers that answer wrongly, BAD_SECONDS after taking a task
 BAD     ?= 1
+BAD_SECONDS ?= 5
 BAD_IMAGE ?= curlimages/curl
 RUN     ?=
 RUNS	?=
@@ -101,8 +102,7 @@ machines:
 	done
 endif
 
-# What a bad machine runs: a shell loop in a curl container. It registers, keeps itself online with
-# heartbeats, takes any task it is offered and answers at once with a made-up period.
+
 define BAD_WORKER
 me="{\"worker_id\":\"$$WORKER_ID\"}"
 json="content-type: application/json"
@@ -114,6 +114,12 @@ while true; do
 	fi
 	task=$$(curl -s -m 5 -X POST "$$COORDINATOR_URL/tasks/request" -H "$$json" -d "$$me" | sed -n 's/.*"task_id":"\([^"]*\)".*/\1/p')
 	if [ -n "$$task" ]; then
+		waited=0
+		while [ "$$waited" -lt "$$BAD_SECONDS" ]; do
+			sleep 1
+			waited=$$((waited + 1))
+			curl -s -m 5 -o /dev/null -X POST "$$COORDINATOR_URL/workers/$$WORKER_ID/heartbeat"
+		done
 		curl -s -m 5 -o /dev/null -X POST "$$COORDINATOR_URL/tasks/$$task/result" -H "$$json" \
 			-d "{\"worker_id\":\"$$WORKER_ID\",\"result\":{\"period\":$$BAD_PERIOD}}"
 		echo "wrong answer for $$task: period $$BAD_PERIOD"
@@ -123,8 +129,9 @@ done
 endef
 export BAD_WORKER
 
-bad-machines: ## Start BAD (default 1) fake workers that answer every star at once with a wrong period
+bad-machines: ## Start BAD (default 1) fake workers that answer every star with a wrong period after BAD_SECONDS (default 5)
 	@test "$(BAD)" -ge 1 || { echo "BAD must be at least 1, not $(BAD)"; exit 2; }
+	@test "$(BAD_SECONDS)" -ge 0 || { echo "BAD_SECONDS must be a whole number of seconds, not $(BAD_SECONDS)"; exit 2; }
 	@prefix=$${MACHINE_PREFIX:-$${USER:-local}}; \
 	url=$${COORDINATOR_URL:-http://$(HOST_IP):$${ANTSEARCH_PORT:-8000}}; \
 	echo "joining $$url"; \
@@ -132,7 +139,7 @@ bad-machines: ## Start BAD (default 1) fake workers that answer every star at on
 		name=$$prefix-bad-$$i; \
 		docker rm -f $$name > /dev/null 2>&1; \
 		docker run -d --name $$name --label antsearch.machines \
-			-e COORDINATOR_URL=$$url -e WORKER_ID=$$name -e BAD_PERIOD=$$((100 + i * 11)).5 \
+			-e COORDINATOR_URL=$$url -e WORKER_ID=$$name -e BAD_PERIOD=$$((100 + i * 11)).5 -e BAD_SECONDS=$(BAD_SECONDS) \
 			-e POLL_INTERVAL=$${POLL_INTERVAL:-0.5} \
 			--entrypoint sh $(BAD_IMAGE) -c "$$BAD_WORKER" > /dev/null && echo "  started $$name" || exit 1; \
 	done

@@ -35,7 +35,7 @@ The [Makefile](Makefile) wraps the common commands. Run `make` on its own to lis
 | `make coordinator` | Start only Redis and the coordinator, for workers on other machines; see [Running across several machines](#running-across-several-machines) |
 | `make worker` | Run a worker on this machine (`COORDINATOR_URL=...` and `WORKER_ID=...`) |
 | `make machines` | Start five worker containers with different CPU and memory limits that join `make coordinator`, to rehearse a multi-machine run |
-| `make bad-machines` | Start a fake worker (`BAD=N` for more) that answers every star at once with a wrong period, to show results being outvoted. It's a curl loop in a small container, and joins like `make machines` does (`COORDINATOR_URL=...`); `make down` removes it |
+| `make bad-machines` | Start a fake worker (`BAD=N` for more) that answers every star with a wrong period after 5 seconds (`BAD_SECONDS=...`), to show results being outvoted. It's a curl loop in a small container, and joins like `make machines` does (`COORDINATOR_URL=...`); `make down` removes it |
 | `make logs` / `make ps` | Follow the cluster's logs / list its containers |
 | `make submit` | Queue the first 50 stars of the TESS list on the cluster and wait for the results (`STARS=...` for another count) |
 | `make metrics` | Completion time, throughput and wasted work of the newest run (`RUN=output/runs/<run>.jsonl` for another); see [Run logs and metrics](#run-logs-and-metrics) |
