@@ -163,26 +163,6 @@
       "args": ["docs/runs/20261124-181848-round-robin.jsonl"]
     },
     {
-      "name": "Scenario (dry run, no Docker)",
-      "type": "debugpy",
-      "request": "launch",
-      "module": "antsearch.scenario",
-      "python": "${workspaceFolder}/.venv/bin/python",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "args": ["${input:scenario}", "--dry-run"]
-    },
-    {
-      "name": "Scenario (against `make up`)",
-      "type": "debugpy",
-      "request": "launch",
-      "module": "antsearch.scenario",
-      "python": "${workspaceFolder}/.venv/bin/python",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "args": ["${input:scenario}", "--log", "output/scenarios/debug.jsonl"]
-    },
-    {
       "name": "Sweep (small, writes to output/)",
       "type": "debugpy",
       "request": "launch",
@@ -250,12 +230,6 @@
       "type": "promptString",
       "description": "How many stars to queue",
       "default": "10"
-    },
-    {
-      "id": "scenario",
-      "type": "pickString",
-      "description": "Scenario",
-      "options": ["scenarios/slow-worker.yaml", "scenarios/crash-and-recover.yaml"]
     },
     {
       "id": "slowdown",

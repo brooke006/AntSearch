@@ -37,14 +37,13 @@ The [Makefile](Makefile) wraps the common commands. Run `make` on its own to lis
 | `make machines` | Start five worker containers with different CPU and memory limits that join `make coordinator`, to rehearse a multi-machine run |
 | `make logs` / `make ps` | Follow the cluster's logs / list its containers |
 | `make submit` | Queue the first 50 stars of the TESS list on the cluster and wait for the results (`STARS=...` for another count) |
-| `make scenario` | Run a failure scenario on the cluster (`SCENARIO=scenarios/slow-worker.yaml`); see [Failure scenarios](#failure-scenarios) |
 | `make metrics` | Completion time, throughput and wasted work of the newest run (`RUN=output/runs/<run>.jsonl` for another); see [Run logs and metrics](#run-logs-and-metrics) |
 | `make recall` | Share of known planets the newest run (or `RUN=...`) found again, and strong signals on stars with no known planet; see [Planet recall](#planet-recall) |
 | `make save-run` | Copy the newest run log (or `RUN=...`) into `docs/runs/`, with its metrics and recall next to it |
 | `make charts` | Use a string of comma-separated filepaths to run logs (using `RUNS=...`), then generate charts based on those logs |
 | `make sweep` | Simulate the ant scheduler over a grid of alpha, beta and evaporation (about 11 minutes on 10 cores); see [docs/parameter-sweep.md](docs/parameter-sweep.md) |
 | `make test` | Unit and science tests (everything that doesn't need Docker) |
-| `make test-unit` | Fast tests only: coordinator, replication, worker, submit, scenarios, run logs, pheromone table, package |
+| `make test-unit` | Fast tests only: coordinator, replication, worker, submit, run logs, pheromone table, package |
 | `make test-science` | Light-curve pipeline tests |
 | `make test-integration` | Start a throwaway cluster, test it over HTTP, tear it down |
 | `make test-all` | `test` plus `test-integration` |
@@ -57,9 +56,9 @@ Tests come in three types, selected with pytest markers:
 
 | Type | Command | Covers | Needs |
 |---|---|---|---|
-| Unit | `make test-unit` | Coordinator endpoints (against [fakeredis](https://github.com/cunla/fakeredis-py)), the worker loop, the submit script, failure scenarios (against a fake Docker and clock), the pheromone table, replication and result checks (including a worker that returns garbage), machine details and the per-worker report, two in-process workers processing 50 stars, package | Nothing; takes seconds |
+| Unit | `make test-unit` | Coordinator endpoints (against [fakeredis](https://github.com/cunla/fakeredis-py)), the worker loop, the submit script, the pheromone table, replication and result checks (including a worker that returns garbage), machine details and the per-worker report, two in-process workers processing 50 stars, package | Nothing; takes seconds |
 | Science | `make test-science` | Pipeline: flatten, BLS, plotting, `run_task`, download retries and exit codes, using a synthetic light curve and faked MAST errors | The `science` extra (skipped without it); no network |
-| Integration | `make test-integration` | The real cluster over HTTP: real Redis, the worker containers processing 50 tasks, a full task round trip, a garbage result outvoted and its worker flagged, a silent worker going offline and its task finished by another, a failure scenario slowing, killing and restarting a worker on schedule | Docker |
+| Integration | `make test-integration` | The real cluster over HTTP: real Redis, the worker containers processing 50 tasks, a full task round trip, a garbage result outvoted and its worker flagged, a silent worker going offline and its task finished by another | Docker |
 
 `make test` (or plain `python -m pytest`) runs the unit and science tests. The integration tests are skipped unless `ANTSEARCH_URL` points at a coordinator. `make test-integration` sets that for you: it starts a separate compose project (`antsearch-it`) on port 8001 with a 3-second heartbeat timeout, runs the tests, and removes it again, so it doesn't touch a cluster you started with `make up`. Its workers run simulated tasks (`WORKER_TASK=simulated`), so the tests don't download from MAST.
 
@@ -169,38 +168,17 @@ Things that can go wrong:
 - Different numpy or astropy versions can change a transit search's result slightly, so honest machines can outvote each other. The versions are in the run log's `worker_registered` lines.
 - There's no authentication. Only run the coordinator on a network you trust, and don't forward its port to the internet.
 
-## Failure scenarios
+## Causing failures by hand
 
-A scenario file makes failures repeatable: it limits workers' CPUs, adds network delay, and kills and restarts workers at set times. Run one against the cluster from `make up`:
+To see how the cluster copes with a failure, break a worker yourself while `make submit` runs in another terminal:
 
 ```bash
-make scenario SCENARIO=scenarios/crash-and-recover.yaml
+docker compose kill worker-2                    # the worker vanishes mid-task
+docker compose start worker-2                   # bring it back
+docker update --cpus 0.25 antsearch-worker-1-1  # slow a worker down; --cpus 0 lifts the limit
 ```
 
-This writes one JSON line per event to `output/scenarios/crash-and-recover.jsonl`, with the planned time (`at`) and when it actually happened (`elapsed`). Run a scenario in one terminal and the workload (`make submit`) in another; the scenario holds after its last event until `duration`, then puts the workers back to normal.
-
-```yaml
-duration: 100               # optional: reset and exit this many seconds after the start (default: wait for Ctrl-C)
-events:
-  - {at: 0,  worker: worker-1, action: cpu, cpus: 0.25}   # Docker CPU limit; cpus: 0 lifts it
-  - {at: 10, worker: worker-1, action: delay, ms: 300}    # delay on every packet the worker sends; ms: 0 removes it
-  - {at: 20, worker: worker-2, action: kill}              # SIGKILL: the worker vanishes mid-task
-  - {at: 60, worker: worker-2, action: start}             # start a killed worker again
-  - {at: 80, worker: worker-1, action: restart}           # kill, then start straight away
-```
-
-`worker` is a compose service name. [scenarios/](scenarios/) has two examples: `slow-worker.yaml` and `crash-and-recover.yaml`.
-
-Before the first event, every worker the scenario names is started if needed and its CPU limit and delay are removed, so runs of the same file start from the same state. Events are timed from the start, so a slow docker command only delays its own event, and events at the same time run in file order. A kill throws away the container's network settings, so the scenario sets the delay again when it starts that worker. In our runs, every event landed within 5 ms of its planned time.
-
-Notes:
-
-- CPU limits slow the transit search, but not simulated tasks (`WORKER_TASK=simulated`), which only sleep.
-- Network delay applies to everything the worker sends: heartbeats, task requests, results and MAST downloads.
-- The worker containers need `NET_ADMIN` and `tc` for the delay. `compose.yaml` and the Dockerfile provide both.
-- Other options: `python -m antsearch.scenario FILE --dry-run` prints the timeline without touching Docker, and `-p PROJECT` targets another compose project. `--help` lists the rest.
-
-Exit status: 0 if every event applied, 1 if some failed (each is logged with its error and the scenario carries on), 3 if the workers couldn't be reached (is the cluster up?).
+A killed worker is marked offline once it misses the heartbeat timeout (30 s by default; start the cluster with `HEARTBEAT_TIMEOUT=6 make up` to see it sooner), and its task goes to another worker. `curl localhost:8000/workers` shows each worker's status. A CPU limit slows the transit search, but not simulated tasks (`WORKER_TASK=simulated`), which only sleep. To make a worker slow from the start instead, set `WORKER_1_SLOWDOWN=8` (or `WORKER_2_`, `WORKER_3_`) before `make up`.
 
 ## Run logs and metrics
 
@@ -419,14 +397,12 @@ AntSearch/
 │   ├── pipeline.py     # transit search: download, flatten, BLS, folded plot; run_task() for workers
 │   ├── recall.py       # share of known planets a run found again, and unvetted strong signals
 │   ├── runlog.py       # run log: one JSON line per assignment, result and failure
-│   ├── scenario.py     # failure scenarios: CPU limits, network delay, kills and restarts on a timeline
 │   ├── submit.py       # queue stars from a star list and wait for the results
 │   ├── sweep.py        # parameter sweep: the ant scheduler on simulated workloads
 │   ├── validation.py   # comparing results from different workers, and settling a task
 │   ├── worker.py       # worker: registers, heartbeats, pulls tasks, runs them, reports results
 │   └── datasets/       # TESS star list (tess_data_mixed.csv) and the script that rebuilt it
 ├── docs/               # architecture diagrams, parameter sweep write-up and results, references, saved run logs (runs/)
-├── scenarios/          # example failure scenarios for antsearch.scenario
 ├── tests/              # pytest tests; test_integration.py needs a running cluster
 ├── Makefile            # build, run, test and coverage shortcuts (`make help`)
 ├── pyproject.toml      # package metadata, dependencies, pytest config

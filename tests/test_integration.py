@@ -8,13 +8,10 @@ so the compose workers don't download from MAST.
 
 The compose workers pull from the same queue as these tests, so tasks a test queues may be run by
 any of them. Each task runs on two workers, so a test worker that wants its result accepted
-reports what the compose workers' simulated task does. The failure-scenario test also needs
-ANTSEARCH_COMPOSE_PROJECT (make test-integration sets antsearch-it) and the docker CLI; it runs
-last because it kills worker-2 for a while.
+reports what the compose workers' simulated task does.
 """
 
 import os
-import threading
 import time
 import uuid
 
@@ -24,7 +21,6 @@ import pytest
 pytestmark = pytest.mark.integration
 
 URL = os.environ.get("ANTSEARCH_URL")
-PROJECT = os.environ.get("ANTSEARCH_COMPOSE_PROJECT")
 RUN_LOG_DIR = os.environ.get("ANTSEARCH_RUN_LOG_DIR")
 if not URL:
     pytest.skip("ANTSEARCH_URL not set; run make test-integration", allow_module_level=True)
@@ -192,35 +188,3 @@ def wait_for_status(api, worker_id, status, timeout):
         if time.monotonic() > deadline:
             pytest.fail(f"{worker_id} not {status} after {timeout} s")
         time.sleep(0.25)
-
-
-@pytest.mark.skipif(not PROJECT, reason="ANTSEARCH_COMPOSE_PROJECT not set; run make test-integration")
-def test_scenario_slows_kills_and_restarts_a_worker_on_schedule(api):
-    from antsearch import scenario
-
-    docker = scenario.Docker(PROJECT)
-    container = docker.container("worker-2")
-    plan = scenario.parse_scenario({"duration": 12, "events": [
-        {"at": 0, "worker": "worker-2", "action": "cpu", "cpus": 0.5},
-        {"at": 0, "worker": "worker-2", "action": "delay", "ms": 100},
-        {"at": 1, "worker": "worker-2", "action": "kill"},
-        {"at": 7, "worker": "worker-2", "action": "start"},
-    ]})
-    entries = []
-    run = threading.Thread(target=scenario.run, args=(plan, scenario.Injector(docker), entries.append, threading.Event().wait))
-    run.start()
-    try:
-        wait_for_status(api, "worker-2", "offline", timeout=7)  # killed at 1 s; 3 s heartbeat timeout
-        assert docker.docker("inspect", "--format", "{{.HostConfig.NanoCpus}}", container) == "500000000"
-        wait_for_status(api, "worker-2", "online", timeout=8)  # started again at 7 s
-        # A kill throws the delay away with the network namespace, so the scenario set it again.
-        assert "delay 100ms" in docker.docker("exec", container, "tc", "qdisc", "show", "dev", "eth0")
-    finally:
-        run.join()
-
-    assert [(e["at"], e["action"]) for e in entries] == [(0, "cpu"), (0, "delay"), (1, "kill"), (7, "start")]
-    assert all("error" not in e and e["elapsed"] - e["at"] < 1 for e in entries), entries
-    # Reset at the end: no CPU limit, no delay, running and back online.
-    assert docker.docker("inspect", "--format", "{{.HostConfig.NanoCpus}}", container) == f"{docker.host_cpus() * 1e9:.0f}"
-    assert "netem" not in docker.docker("exec", container, "tc", "qdisc", "show", "dev", "eth0")
-    assert workers(api)["worker-2"]["status"] == "online"

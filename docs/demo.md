@@ -9,7 +9,6 @@
 - **Network:** it runs on one laptop with `make up`, or across machines with `make coordinator` and `make worker` over the same network or Tailscale.
 - Live: Run `python -m antsearch.pipeline` (generates `output/folded_transit.png` about WASP-18 for Matthew's part of the presentation).
 - Live: `curl localhost:8000/workers` to show the workers online, then `make submit STARS=10` and hand over while it runs.
-- Live: Run scripts/run-uneven.sh, where every worker runs the same search as pipeline.py on each star.
 
 ## Jessi: coordinator
 
@@ -48,8 +47,7 @@
 ## Estefania: reports and experiments
 
 - **Algorithms:** the coordinator appends one JSON line per event to a run log. `compute` in [metrics.py](../src/antsearch/metrics.py) replays those events to get completion time, throughput and wasted work.
-- **Split:** experiments are scripted in [scripts/](../scripts/): identical workers, uneven workers, and failing workers. Each runs all five schedulers on the same stars.
-- **Network:** [scenario.py](../src/antsearch/scenario.py) makes failures repeatable: it limits a worker's CPU, adds network delay, and kills and restarts workers on a timeline.
+
 - Show the charts in [figures/](figures/). On uneven workers with 50 stars, ant finished in 176 s and greedy in 184 s, against 201 s for round-robin and 264 s for first-come.
 - **Code:** [recall.py](../src/antsearch/recall.py) checks our answers against the catalogue. On all 200 stars we recovered 82 of 100 known planets, and 82 of the 89 within the period range we search ([planet-recall.md](planet-recall.md)).
 - **Algorithms:** [sweep.py](../src/antsearch/sweep.py) simulated 4,080 runs to choose the ant settings. Beta, the weight on speed, matters most; alpha and evaporation barely change the result ([parameter-sweep.md](parameter-sweep.md)).
