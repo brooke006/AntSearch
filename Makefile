@@ -11,6 +11,9 @@ PREFETCH_COUNTS ?= 0 15 30 50 100
 WORKERS ?=
 SLOW    ?= 0
 SLOW_FACTOR ?= 8
+# make bad-machines BAD=N starts N fake workers that answer wrongly
+BAD     ?= 1
+BAD_IMAGE ?= curlimages/curl
 RUN     ?=
 RUNS	?=
 
@@ -25,7 +28,7 @@ IT_COMPOSE := ANTSEARCH_PORT=$(IT_PORT) RUN_LOG_DIR=$(IT_RUNS) HEARTBEAT_TIMEOUT
 	POLL_INTERVAL=0.5 $(COMPOSE) -p antsearch-it
 
 .DEFAULT_GOAL := help
-.PHONY: help install build up coordinator worker machines down logs ps submit metrics recall save-run charts sweep test test-unit test-science test-integration test-all coverage clean
+.PHONY: help install build up coordinator worker machines bad-machines down logs ps submit metrics recall save-run charts sweep test test-unit test-science test-integration test-all coverage clean
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -97,6 +100,39 @@ machines:
 			$(MACHINES) -p $$project up -d $$build || exit 1; \
 	done
 endif
+
+# What a bad machine runs: a shell loop in a curl container. It registers, keeps itself online with
+# heartbeats, takes any task it is offered and answers at once with a made-up period.
+define BAD_WORKER
+me="{\"worker_id\":\"$$WORKER_ID\"}"
+json="content-type: application/json"
+while true; do
+	alive=$$(curl -s -m 5 -o /dev/null -w "%{http_code}" -X POST "$$COORDINATOR_URL/workers/$$WORKER_ID/heartbeat")
+	[ "$$alive" = 200 ] || curl -s -m 5 -o /dev/null -X POST "$$COORDINATOR_URL/workers/register" -H "$$json" -d "$$me"
+	task=$$(curl -s -m 5 -X POST "$$COORDINATOR_URL/tasks/request" -H "$$json" -d "$$me" | sed -n 's/.*"task_id":"\([^"]*\)".*/\1/p')
+	if [ -n "$$task" ]; then
+		curl -s -m 5 -o /dev/null -X POST "$$COORDINATOR_URL/tasks/$$task/result" -H "$$json" \
+			-d "{\"worker_id\":\"$$WORKER_ID\",\"result\":{\"period\":$$BAD_PERIOD}}"
+		echo "wrong answer for $$task: period $$BAD_PERIOD"
+	fi
+	sleep $$POLL_INTERVAL
+done
+endef
+export BAD_WORKER
+
+bad-machines: ## Start BAD (default 1) fake workers that answer every star at once with a wrong period
+	@test "$(BAD)" -ge 1 || { echo "BAD must be at least 1, not $(BAD)"; exit 2; }
+	@prefix=$${MACHINE_PREFIX:-$${USER:-local}}; \
+	url=$${COORDINATOR_URL:-http://$(HOST_IP):$${ANTSEARCH_PORT:-8000}}; \
+	echo "joining $$url"; \
+	for i in $$(seq 1 $(BAD)); do \
+		name=$$prefix-bad-$$i; \
+		docker rm -f $$name > /dev/null 2>&1; \
+		docker run -d --name $$name --label antsearch.machines \
+			-e COORDINATOR_URL=$$url -e WORKER_ID=$$name -e BAD_PERIOD=$$((100 + i * 11)).5 \
+			-e POLL_INTERVAL=$${POLL_INTERVAL:-0.5} \
+			--entrypoint sh $(BAD_IMAGE) -c "$$BAD_WORKER" > /dev/null && echo "  started $$name" || exit 1; \
+	done
 
 down: ## Stop the compose stack, all worker machines and the VS Code debug Redis
 	@for project in $$($(COMPOSE) ls --all --quiet --filter name=antsearch-machines); do \
