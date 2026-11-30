@@ -108,7 +108,10 @@ me="{\"worker_id\":\"$$WORKER_ID\"}"
 json="content-type: application/json"
 while true; do
 	alive=$$(curl -s -m 5 -o /dev/null -w "%{http_code}" -X POST "$$COORDINATOR_URL/workers/$$WORKER_ID/heartbeat")
-	[ "$$alive" = 200 ] || curl -s -m 5 -o /dev/null -X POST "$$COORDINATOR_URL/workers/register" -H "$$json" -d "$$me"
+	if [ "$$alive" != 200 ]; then
+		joined=$$(curl -s -m 5 -o /dev/null -w "%{http_code}" -X POST "$$COORDINATOR_URL/workers/register" -H "$$json" -d "$$me")
+		if [ "$$joined" = 200 ]; then echo "registered with $$COORDINATOR_URL"; else echo "can't reach a coordinator at $$COORDINATOR_URL (HTTP $$joined)"; fi
+	fi
 	task=$$(curl -s -m 5 -X POST "$$COORDINATOR_URL/tasks/request" -H "$$json" -d "$$me" | sed -n 's/.*"task_id":"\([^"]*\)".*/\1/p')
 	if [ -n "$$task" ]; then
 		curl -s -m 5 -o /dev/null -X POST "$$COORDINATOR_URL/tasks/$$task/result" -H "$$json" \
