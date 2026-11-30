@@ -48,7 +48,12 @@
 
 - **Algorithms:** the coordinator appends one JSON line per event to a run log. `compute` in [metrics.py](../src/antsearch/metrics.py) replays those events to get completion time, throughput and wasted work.
 
-- Show the charts in [figures/](figures/). On uneven workers with 50 stars, ant finished in 176 s and greedy in 184 s, against 201 s for round-robin and 264 s for first-come.
+- Show the charts in [figures/full-run/](figures/full-run/): all 200 stars on 32 workers across two computers (20 fast and 2 slow containers on the Mac, 10 on the slower Ubuntu box), every star checked by two workers.
+- Both schedulers got the same answers: 189 stars succeeded and 11 had no data at NASA, with 82 of 100 known planets recovered either way.
+- Mean turnaround was a tie: 180 s per star for round-robin and 177 s for ant. With all 200 stars queued at once every worker is busy, so whoever finishes takes the next star and the scheduler has little to choose.
+- Round-robin finished the whole run in 339 s and ant in 450 s. The gap is one star: ant had settled 198 stars by 342 s, then the last one went to the two slow workers, the only idle ones left, and they took three minutes each.
+- Ant did move work off the weaker machines: the Ubuntu box got 38 runs against 50 under round-robin.
+- Where ant wins is when there are spare workers to pick from. With 6 fast and 6 slow simulated workers, a 3-star batch took 2 to 3 s under ant and 9 to 10 s under round-robin, because round-robin deals the runs out in turn and ant sends them to the fast six.
 - **Code:** [recall.py](../src/antsearch/recall.py) checks our answers against the catalogue. On all 200 stars we recovered 82 of 100 known planets, and 82 of the 89 within the period range we search ([planet-recall.md](planet-recall.md)).
 - **Algorithms:** [sweep.py](../src/antsearch/sweep.py) simulated 4,080 runs to choose the ant settings. Beta, the weight on speed, matters most; alpha and evaporation barely change the result ([parameter-sweep.md](parameter-sweep.md)).
 - Close: `make test` covers each part on its own, and CI runs it on every push. Then questions.
