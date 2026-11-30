@@ -89,6 +89,6 @@ task for a better worker that is still busy. That change is outside this sweep.
 ## Limits
 
 - **Simulated workers:** run times are stand-ins and there are only four workers. Real runs on the
-  compose cluster (`make scenario`) are needed to confirm the gains.
+  compose cluster are needed to confirm the gains.
 - **Untested failure modes:** no crashes, network delays or disputed results are simulated.
 - **Settings not swept:** the late factor and the pheromone floor stayed at 3 and 0.2.

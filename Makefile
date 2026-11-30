@@ -11,7 +11,6 @@ PREFETCH_COUNTS ?= 0 15 30 50 100
 WORKERS ?=
 SLOW    ?= 0
 SLOW_FACTOR ?= 8
-SCENARIO ?=
 RUN     ?=
 RUNS	?=
 
@@ -26,7 +25,7 @@ IT_COMPOSE := ANTSEARCH_PORT=$(IT_PORT) RUN_LOG_DIR=$(IT_RUNS) HEARTBEAT_TIMEOUT
 	POLL_INTERVAL=0.5 $(COMPOSE) -p antsearch-it
 
 .DEFAULT_GOAL := help
-.PHONY: help install build up coordinator worker machines down logs ps submit scenario metrics recall save-run charts sweep test test-unit test-science test-integration test-all coverage clean
+.PHONY: help install build up coordinator worker machines down logs ps submit metrics recall save-run charts sweep test test-unit test-science test-integration test-all coverage clean
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -118,10 +117,6 @@ ps: ## Show the stack's containers
 submit: ## Queue the first STARS stars (default 50) on the stack and wait for the results
 	ANTSEARCH_URL=http://localhost:$${ANTSEARCH_PORT:-8000} $(PYTHON) -m antsearch.submit --limit $(STARS)
 
-scenario: ## Run a failure scenario on the stack, e.g. SCENARIO=scenarios/slow-worker.yaml
-	@test -n "$(SCENARIO)" || { echo "usage: make scenario SCENARIO=scenarios/<name>.yaml"; exit 2; }
-	$(PYTHON) -m antsearch.scenario $(SCENARIO) --log output/scenarios/$(basename $(notdir $(SCENARIO))).jsonl
-
 metrics: ## Completion time, throughput and wasted work of the newest run, or of RUN=output/runs/<run>.jsonl
 	$(PYTHON) -m antsearch.metrics $(RUN)
 
@@ -141,7 +136,7 @@ sweep: ## Simulate the ant scheduler over a grid of alpha, beta and evaporation;
 test: ## Unit and science tests: everything that doesn't need a running stack
 	$(PYTEST) -m "not integration"
 
-test-unit: ## Fast tests only: coordinator, replication, worker, submit, scenarios, run logs, pheromone table, package
+test-unit: ## Fast tests only: coordinator, replication, worker, submit, run logs, pheromone table, package
 	$(PYTEST) -m "not science and not integration"
 
 test-science: ## Light-curve pipeline tests (synthetic data, no network)
@@ -151,7 +146,7 @@ test-integration: ## Start a throwaway stack on port 8001, test it over HTTP, th
 	mkdir -p $(IT_RUNS)
 	rm -f $(IT_RUNS)/*.jsonl
 	$(IT_COMPOSE) up --build -d --wait
-	ANTSEARCH_URL=http://localhost:$(IT_PORT) ANTSEARCH_COMPOSE_PROJECT=antsearch-it ANTSEARCH_RUN_LOG_DIR=$(IT_RUNS) $(PYTEST) -m integration; \
+	ANTSEARCH_URL=http://localhost:$(IT_PORT) ANTSEARCH_RUN_LOG_DIR=$(IT_RUNS) $(PYTEST) -m integration; \
 		status=$$?; $(IT_COMPOSE) down -v; exit $$status
 
 test-all: test test-integration ## Every test, including integration
