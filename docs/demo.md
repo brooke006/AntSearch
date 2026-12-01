@@ -12,14 +12,17 @@
 
 ## Jessi: coordinator
 
-- **Code:** [coordinator.py](../src/antsearch/coordinator.py) is a FastAPI service. Workers register, send heartbeats, ask for a task and post a result, each as one endpoint.
-- **Algorithms:** all state is in Redis, described at the top of the file: a list for the task queue, a hash for each worker and each task, and sets for the tasks a worker holds and has already run.
-- **Code:** why Redis and not Python dictionaries: the coordinator can restart in the middle of a run and lose nothing.
-- **Network:** status codes are the protocol. 204 means "nothing for you, ask again", 404 means "register first", 409 means "you were marked offline, drop that result".
-- **Network:** failure detection. `mark_offline` flags a worker whose heartbeats stop, and its tasks go back to the front of the queue for someone else.
-- **Algorithms:** two workers asking at the same moment must not get the same task. `choose_task` uses a Redis WATCH/MULTI transaction, which retries if anything it read has changed.
-- **Algorithms:** every star runs on two workers. `decide` in [validation.py](../src/antsearch/validation.py) accepts when two answers match within 1%, and asks a third worker to break a tie.
-- **Code:** a worker that is outvoted is flagged, and shows up as `flagged` in `GET /workers`.
+- **Code:** This is [coordinator.py](../src/antsearch/coordinator.py). It's a FastAPI service that hands out work and keeps track of every worker and task. Workers talk to it through four endpoints:
+    - [register](../src/antsearch/coordinator.py#L250-L275): a worker joins and is marked online.
+    - [heartbeat](../src/antsearch/coordinator.py#L276-L284): the worker checks in on a timer to show it's still alive.
+    - [request_task](../src/antsearch/coordinator.py#L379-L400): the worker asks for work and gets a task or "nothing right now."
+    - [submit_result](../src/antsearch/coordinator.py#L478-L535): the worker sends its answer back.
+- **Algorithms:** Everything the coordinator needs to remember (the task queue, each worker's status, and each task's results) is stored in Redis instead of inside the program. So if the coordinator restarts mid-run, nothing is lost.
+- **Algorithms:** [choose_task](../src/antsearch/coordinator.py#L339-L378) uses a Redis WATCH/MULTI transaction, so two workers asking at the same moment never get the same task. If anything changes before it commits, it retries.
+- **Network:** [mark_offline](../src/antsearch/coordinator.py#L165-L198): a worker that misses heartbeats for 30 seconds is marked offline, and its tasks go back to the front of the queue.
+- **Algorithms:** real volunteer computers can be slow, drop out or give wrong answers, which our demo simulates with Daniel's two machines. So every star runs on two different workers, and [record_result](../src/antsearch/coordinator.py#L423-L477) calls the validator to compare them. 
+- **Algorithms:** This is the [validator](../src/antsearch/validation.py#L70-L87). If two answers match within 1%, the result is accepted.If they disagree, the star goes to a third worker to break the tie, and the worker that gets outvoted is flagged.
+- **Handoff:** the coordinator decides whether a worker gets a task. Brooke will show how the scheduler decides which worker.
 
 ## Brooke: scheduler
 
