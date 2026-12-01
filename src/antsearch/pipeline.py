@@ -4,12 +4,6 @@ run_task() is the unit of work a worker runs; main() is the command-line science
 
     python -m antsearch.pipeline                      # WASP-18 b, TESS sector 2
     python -m antsearch.pipeline --target "Pi Men" --known-period 6.2678 --sector 1
-
-Exit codes:
-    0  period recovered within --tolerance
-    1  period recovered but outside --tolerance
-    3  no matching data on MAST, or the target name can't be resolved (retrying won't help)
-    4  download failed after every retry (MAST unreachable or kept failing; try again later)
 """
 
 import argparse
