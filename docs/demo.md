@@ -57,3 +57,62 @@
 - **Code:** [recall.py](../src/antsearch/recall.py) checks our answers against the catalogue. On all 200 stars we recovered 82 of 100 known planets, and 82 of the 89 within the period range we search ([planet-recall.md](planet-recall.md)).
 - **Algorithms:** [sweep.py](../src/antsearch/sweep.py) simulated 4,080 runs to choose the ant settings. Beta, the weight on speed, matters most; alpha and evaporation barely change the result ([parameter-sweep.md](parameter-sweep.md)).
 - Close: `make test` covers each part on its own, and CI runs it on every push. Then questions.
+
+---
+
+## Maths and references (Q&A notes)
+
+Quick reference for questions on where each formula lives in the code and which paper it comes from. Refs [1]-[10] are from our proposal/code ([issue_6_references.md](issue_6_references.md)); the rest are the original papers behind the standard methods we used.
+
+### Scheduler (Brooke)
+
+| Topic | What we do | Code | Ref |
+|---|---|---|---|
+| Ant selection rule | worker weight is `pheromone^alpha * speed^beta`, normalized over idle workers (alpha=1, beta=4) | [`AntScheduler.probabilities`](../src/antsearch/scheduler.py#L246) | [1] Eq. 4 |
+| Evaporation & deposit | scale all levels by `(1 - 0.2)`, then good runs add `0.2 * typical_time / run_time` | [`AntScheduler.on_result`](../src/antsearch/scheduler.py#L274), [`evaporate`](../src/antsearch/pheromone.py#L102), [`add`](../src/antsearch/pheromone.py#L73) | [1] Eqs. 1, 3; [2] |
+| Floor and ceiling | clamp levels to `[0.2, 1.0]` so one worker doesn't monopolize tasks or get starved out | [`AntScheduler.on_result`](../src/antsearch/scheduler.py#L274) | [3] |
+| Bad results | failed, late, and outvoted runs deposit 0 | [`AntScheduler.on_result`](../src/antsearch/scheduler.py#L274) | [4] |
+| Speed estimate | EMA: `estimate += 0.3 * (new_time - estimate)` | [`AntScheduler.on_result`](../src/antsearch/scheduler.py#L274), [`GreedyScheduler.on_result`](../src/antsearch/scheduler.py#L146) | [11] |
+| Parameter tuning | 4,080 simulated runs | [sweep.py](../src/antsearch/sweep.py), [parameter-sweep.md](parameter-sweep.md) | [5] |
+
+Differences from the papers:
+- Pheromone tracks workers per task type rather than graph edges (closer to [4] than Dorigo's TSP setup).
+- Heuristic term is `1 / estimated_time` instead of `1 / distance`.
+- We don't deposit pheromone if a worker's result gets outvoted, not just when it crashes.
+
+### Planet search (Matthew)
+
+| Topic | What we do | Code | Ref |
+|---|---|---|---|
+| Box Least Squares | grid search over period and duration, fitting a box-shaped transit dip | [`run_bls`](../src/antsearch/pipeline.py#L119) | [6], [8] |
+| Flattening | 30-hour sliding-window smooth divided out of the flux | [`flatten`](../src/antsearch/pipeline.py#L108) | [7], [12] |
+| Noise estimate | `1.4826 * median(\|flux - median\|)` (MAD scaled to match Gaussian std dev) | [`noise`](../src/antsearch/pipeline.py#L99) | [13] |
+| Signal-to-noise | BLS power / noise; threshold is 7.1 | [`run_task`](../src/antsearch/pipeline.py#L61), [`MIN_SNR`](../src/antsearch/recall.py#L21) | [14] |
+| Phase folding | `((time - t0 + P/2) mod P) - P/2` | [`phase`](../src/antsearch/pipeline.py#L144) | [6] |
+
+### Distributed systems (Jessi, Daniel)
+
+| Topic | What we do | Code | Ref |
+|---|---|---|---|
+| Replication & quorum | accept when 2 results match within 1%, max 3 runs per star | [`decide`](../src/antsearch/validation.py#L70) | [9] |
+| Exponential backoff | `2 * 2^(attempt - 1)` seconds between download retries | [`download_light_curve`](../src/antsearch/pipeline.py#L158) | [15] |
+| Optimistic concurrency | read, pick task, commit only if Redis keys didn't change; otherwise retry | [`choose_task`](../src/antsearch/coordinator.py#L339) | [16], Redis WATCH/MULTI |
+
+### References
+
+1. Dorigo, M., Maniezzo, V. & Colorni, A. (1996). Ant System: optimization by a colony of cooperating agents. *IEEE Transactions on Systems, Man, and Cybernetics, Part B*, 26(1), 29-41.
+2. Dorigo, M. & Gambardella, L. M. (1997). Ant Colony System: a cooperative learning approach to the traveling salesman problem. *IEEE Transactions on Evolutionary Computation*, 1(1), 53-66.
+3. Stützle, T. & Hoos, H. H. (2000). MAX-MIN Ant System. *Future Generation Computer Systems*, 16(8), 889-914.
+4. Huang, W., Deng, Z. & Wen, P. (2009). Trust-based ant colony optimization for grid resource scheduling. *Third International Conference on Genetic and Evolutionary Computing*, 288-292.
+5. Tawfeek, M. A., El-Sisi, A., Keshk, A. E. & Torkey, F. A. (2013). Cloud task scheduling based on ant colony optimization. *8th International Conference on Computer Engineering & Systems*, 64-69.
+6. Kovács, G., Zucker, S. & Mazeh, T. (2002). A box-fitting algorithm in the search for periodic transits. *Astronomy & Astrophysics*, 391, 369-377.
+7. Lightkurve Collaboration (2018). Lightkurve: Kepler and TESS time series analysis in Python. Astrophysics Source Code Library, ascl:1812.013.
+8. Astropy Collaboration (2022). The Astropy Project: sustaining and growing a community-oriented open-source project. *The Astrophysical Journal*, 935, 167.
+9. Anderson, D. P. (2004). BOINC: a system for public-resource computing and storage. *Fifth IEEE/ACM International Workshop on Grid Computing*, 4-10.
+10. Ricker, G. R. et al. (2015). Transiting Exoplanet Survey Satellite (TESS). *Journal of Astronomical Telescopes, Instruments, and Systems*, 1(1), 014003.
+11. Jacobson, V. (1988). Congestion avoidance and control. *ACM SIGCOMM '88*, 314-329.
+12. Savitzky, A. & Golay, M. J. E. (1964). Smoothing and differentiation of data by simplified least squares procedures. *Analytical Chemistry*, 36(8), 1627-1639.
+13. Hampel, F. R. (1974). The influence curve and its role in robust estimation. *Journal of the American Statistical Association*, 69(346), 383-393.
+14. Jenkins, J. M., Caldwell, D. A. & Borucki, W. J. (2002). Some tests to establish confidence in planets discovered by transit photometry. *The Astrophysical Journal*, 564, 495-507.
+15. Metcalfe, R. M. & Boggs, D. R. (1976). Ethernet: distributed packet switching for local computer networks. *Communications of the ACM*, 19(7), 395-404.
+16. Kung, H. T. & Robinson, J. T. (1981). On optimistic methods for concurrency control. *ACM Transactions on Database Systems*, 6(2), 213-226.
