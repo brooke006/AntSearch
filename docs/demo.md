@@ -23,14 +23,15 @@
 
 ## Brooke: scheduler
 
-- **Split:** every scheduler in [scheduler.py](../src/antsearch/scheduler.py) has the same two methods, `assign` and `on_result`, so the coordinator doesn't care which one is running.
-- **Algorithms:** four baselines to compare against: first-come, round-robin, random, and greedy, which always picks the worker with the lowest average task time.
-- **Algorithms:** the ant scheduler, in `AntScheduler.probabilities`: each worker's weight is `pheromone ** alpha * speed ** beta`, and one is drawn at random by weight.
-- **Code:** why random and not "always the best": a slower worker still gets tried now and then, so we notice if it speeds up.
-- **Algorithms:** `AntScheduler.on_result`: after every task all pheromone fades (evaporation), then a good run adds some back, more if it was faster than typical.
-- **Code:** failed, late and outvoted results earn nothing, and time is measured on the coordinator's clock, so a worker can't cheat by reporting false timings.
-- **Code:** levels are kept between 0.2 and 1. The ceiling stops one worker from taking everything, and the floor keeps a punished worker in the running.
-- **Algorithms:** the pheromone table in [pheromone.py](../src/antsearch/pheromone.py) is a Redis hash of worker to level for each task type, and `add` is atomic so two deposits at once both count.
+- **Split:** When a worker asks for work, [`assign`](../src/antsearch/scheduler.py#L17-L23) returns the task if the scheduler selects the worker that asked for work, or `None` if it should check back later. After the coordinator settles a run, [`on_result`](../src/antsearch/scheduler.py#L25-L29) gives the scheduler feedback. Every scheduler uses those same two methods, so the coordinator can call them the same way.
+- **Algorithms:** We included four simpler schedulers so we could compare how they hand out the same work and see when Ant's approach helps. [First-come](../src/antsearch/scheduler.py#L36-L39) gives the task to the first eligible worker that asks. [Round-robin](../src/antsearch/scheduler.py#L52-L80) gives available workers turns. [Random](../src/antsearch/scheduler.py#L98-L109) gives eligible workers equal odds. [Greedy](../src/antsearch/scheduler.py#L139-L144) picks the worker with the shortest estimated task time.
+- **Algorithms:** Ant calculates each worker's odds in [`probabilities`](../src/antsearch/scheduler.py#L246-L259). The weight is pheromone raised to alpha times speed raised to beta. Pheromone is a score for that worker and task type, and speed is one divided by estimated task time. Alpha defaults to 1 and beta to 4, so the weight is especially sensitive to speed. Dividing each weight by the total gives that worker's chance of being picked.
+- **Code:** Once those odds are calculated, [`self.random.choices`](../src/antsearch/scheduler.py#L235-L244) draws a worker. The task waits for that worker to ask, as long as it stays available. Workers with lower odds can still get picked, so the scheduler can learn if they've gotten faster.
+- **Algorithms:** When Ant processes a timed result in [`on_result`](../src/antsearch/scheduler.py#L291-L313), it fades all stored pheromone scores by 20% by default, down to the floor. We call that evaporation. A qualifying run adds some pheromone back, and a faster-than-typical run earns more before the cap.
+- **Code:** The [result checks](../src/antsearch/scheduler.py#L300-L309) skip the reward for failed runs, disputed results such as outvoted answers, and runs that take more than three times the typical time by default. The reward uses the time the coordinator measures from assignment to result.
+- **Code:** By default, [`max` in `evaporate`](../src/antsearch/pheromone.py#L114) keeps the score from fading below 0.2, so pheromone alone can't drop an eligible worker's weight to zero. [`min` in `add`](../src/antsearch/pheromone.py#L83) caps the score at 1, limiting how much pheromone can boost the worker's odds.
+- **Algorithms:** Redis stores a score for each worker and [task type](../src/antsearch/pheromone.py#L23-L27). A short task has data from zero or one TESS sector, and a multi-sector task has data from two or more. The transaction in [`add`](../src/antsearch/pheromone.py#L73-L88) can retry if another reward changes the score before the write, so the updates don't overwrite each other.
+- **Handoff:** That's how we choose a worker. Next, we'll look at what the worker does with the star's data.
 
 ## Matthew: lightkurve and BLS star math
 
