@@ -1,6 +1,8 @@
 
 ## Daniel: intro and overview
 
+- [Tess video](https://youtu.be/Q4KjvPIbgMI?t=56)
+- [Main reference paper](https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=484436)
 - The problem: search 200 TESS stars for planets using volunteer computers that can be slow, crash, or give wrong answers.
 - **Split:** five parts, one file each: search one star (`pipeline.py`), hand out work (`coordinator.py`), do the work (`worker.py`), choose who gets it (`scheduler.py`), trust the answer (`validation.py`). Show the diagram in [architecture.md](architecture.md).
 - **Network:** workers pull work over HTTP. A worker only makes outgoing requests, so a laptop behind home Wi-Fi can join without opening a port.
